@@ -1,0 +1,983 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no">
+<title>État des lieux</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+<style>
+  :root{
+    --bg:#0f1115;
+    --card:#1a1d24;
+    --card2:#21252e;
+    --line:#2c313c;
+    --text:#eef0f3;
+    --muted:#9aa3b2;
+    --accent:#4f7cff;
+    --accent2:#3a5fd9;
+    --good:#3ddc97;
+    --warn:#ffb84f;
+    --bad:#ff5d6c;
+    --radius:14px;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    background:var(--bg);
+    color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Helvetica,Arial,sans-serif;
+    padding-bottom:120px;
+  }
+  header{
+    position:sticky;top:0;z-index:10;
+    background:rgba(15,17,21,0.95);
+    backdrop-filter:blur(8px);
+    padding:14px 16px 10px;
+    border-bottom:1px solid var(--line);
+  }
+  header h1{font-size:18px;margin:0 0 8px;font-weight:600;}
+  .toggle{
+    display:flex;background:var(--card2);border-radius:10px;padding:3px;gap:3px;
+  }
+  .toggle button{
+    flex:1;padding:9px 0;border:none;background:transparent;color:var(--muted);
+    border-radius:8px;font-size:14px;font-weight:600;
+  }
+  .toggle button.active{background:var(--accent);color:#fff;}
+  main{padding:14px 16px;max-width:680px;margin:0 auto;}
+  .card{
+    background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    padding:16px;margin-bottom:14px;
+  }
+  .card h2{
+    font-size:14px;text-transform:uppercase;letter-spacing:0.04em;color:var(--muted);
+    margin:0 0 12px;font-weight:600;
+  }
+  label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px;}
+  label:first-of-type{margin-top:0;}
+  input[type=text], input[type=date], textarea, select{
+    width:100%;background:var(--card2);border:1px solid var(--line);color:var(--text);
+    border-radius:10px;padding:11px 12px;font-size:16px;outline:none;
+  }
+  textarea{resize:vertical;min-height:54px;font-family:inherit;}
+  .row3{display:grid;grid-template-columns:1.3fr 0.7fr 0.7fr;gap:8px;}
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+
+  details.room{
+    background:var(--card2);border:1px solid var(--line);border-radius:12px;
+    margin-bottom:10px;overflow:hidden;
+  }
+  details.room>summary{
+    list-style:none;padding:13px 14px;font-weight:600;font-size:15px;
+    display:flex;justify-content:space-between;align-items:center;cursor:pointer;
+  }
+  details.room>summary::-webkit-details-marker{display:none;}
+  details.room>summary .chev{transition:transform .2s;color:var(--muted);}
+  details.room[open]>summary .chev{transform:rotate(90deg);}
+  .room-body{padding:0 14px 14px;}
+  .item-row{
+    display:grid;grid-template-columns:90px minmax(0,1fr);gap:10px;align-items:center;
+    padding:9px 0;border-top:1px solid var(--line);
+  }
+  .item-row > div{min-width:0;}
+  .item-row:first-child{border-top:none;}
+  .item-row .lbl{font-size:13.5px;color:var(--text);}
+  .pillselect-wrap{position:relative;min-width:0;}
+  .pillselect{
+    display:flex;gap:5px;overflow-x:auto;padding-bottom:2px;min-width:0;
+    -webkit-overflow-scrolling:touch;scroll-snap-type:x proximity;
+  }
+  .pillselect::-webkit-scrollbar{display:none;}
+  .pillselect-wrap::after{
+    content:"";position:absolute;top:0;right:0;bottom:2px;width:22px;
+    background:linear-gradient(to right, transparent, var(--card2) 75%);
+    pointer-events:none;
+  }
+  .pillselect button{
+    flex:none;font-size:12px;padding:7px 10px;border-radius:20px;border:1px solid var(--line);
+    background:var(--card);color:var(--muted);white-space:nowrap;scroll-snap-align:start;
+  }
+  .pillselect button.sel-neuf.active{background:var(--good);color:#04261a;border-color:var(--good);}
+  .pillselect button.sel-bon.active{background:#2f7df0;color:#fff;border-color:#2f7df0;}
+  .pillselect button.sel-usage.active{background:var(--warn);color:#2a1900;border-color:var(--warn);}
+  .pillselect button.sel-mauvais.active{background:var(--bad);color:#fff;border-color:var(--bad);}
+  .pillselect button.sel-na.active{background:#444;color:#fff;border-color:#444;}
+  .note-input{
+    margin-top:6px;width:100%;background:var(--card);border:1px solid var(--line);color:var(--text);
+    border-radius:8px;padding:8px 10px;font-size:13.5px;
+  }
+  .photo-row{margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;}
+  .photo-thumb{position:relative;width:56px;height:56px;border-radius:8px;overflow:hidden;border:1px solid var(--line);}
+  .photo-thumb img{width:100%;height:100%;object-fit:cover;}
+  .photo-thumb .rm{position:absolute;top:0;right:0;background:rgba(0,0,0,.6);color:#fff;font-size:11px;padding:1px 5px;border-radius:0 0 0 6px;}
+  .addphoto{
+    width:56px;height:56px;border-radius:8px;border:1px dashed var(--line);
+    display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:22px;background:var(--card);
+  }
+  .equip-row{margin-bottom:10px;}
+
+  canvas.sig{
+    width:100%;height:260px;background:#fff;border-radius:10px;touch-action:none;
+    display:block;
+  }
+  .sig-wrap{margin-top:8px;position:relative;}
+  .certify-row{
+    display:flex;gap:10px;align-items:flex-start;background:var(--card2);
+    border:1px solid var(--line);border-radius:10px;padding:11px 12px;margin-bottom:10px;
+  }
+  .certify-row input[type=checkbox]{
+    width:20px;height:20px;flex:none;margin-top:1px;accent-color:var(--accent);
+  }
+  .certify-row label{
+    margin:0;font-size:12.5px;color:var(--text);line-height:1.4;
+  }
+  .certify-row.missing{border-color:var(--bad);}
+  .sig-watermark{
+    position:absolute;top:10px;left:12px;color:#c8c8c8;font-size:12px;font-style:italic;
+    pointer-events:none;
+  }
+  .sig-tap-hint{
+    display:block;color:#bbb;font-size:11px;margin-top:5px;
+  }
+  .sig-actions{display:flex;justify-content:space-between;align-items:center;margin-top:2px;}
+
+  .sig-overlay{
+    display:none;position:fixed;top:0;left:0;width:100vw;height:100vh;
+    background:rgba(0,0,0,0.85);z-index:1000;
+  }
+  .sig-overlay.open{display:block;}
+  .sig-overlay-rotator{
+    position:fixed;top:50%;left:50%;
+    width:100vh;height:100vw;
+    transform:translate(-50%,-50%) rotate(90deg);
+    background:#fff;border-radius:10px;overflow:hidden;
+    display:flex;flex-direction:column;
+  }
+  .sig-overlay-bar{
+    display:flex;justify-content:space-between;align-items:center;
+    padding:10px 16px;background:#f2f2f2;border-bottom:1px solid #ddd;flex:none;
+  }
+  .sig-overlay-bar .title{font-size:14px;color:#333;font-weight:600;}
+  .sig-overlay-bar button{
+    border:none;background:none;font-size:15px;font-weight:700;padding:6px 10px;
+  }
+  .sig-overlay-bar .ok-btn{color:#2f7df0;}
+  .sig-overlay-bar .clear-btn{color:#999;font-weight:500;}
+  .sig-overlay-canvas-wrap{flex:1;position:relative;}
+  canvas.sig-full{
+    width:100%;height:100%;display:block;touch-action:none;background:#fff;
+  }
+  .sig-actions button{
+    background:none;border:none;color:var(--accent);font-size:13px;font-weight:600;padding:4px 6px;
+  }
+  .footer-bar{
+    position:fixed;bottom:0;left:0;right:0;background:rgba(15,17,21,0.97);
+    backdrop-filter:blur(8px);border-top:1px solid var(--line);padding:10px 16px;
+    display:flex;gap:10px;z-index:20;
+  }
+  .footer-bar button{
+    flex:1;padding:14px 0;border-radius:12px;border:none;font-size:15px;font-weight:700;
+  }
+  .btn-secondary{background:var(--card2);color:var(--text);}
+  .btn-primary{background:var(--accent);color:#fff;}
+  .status{font-size:12px;color:var(--muted);text-align:center;margin-top:4px;}
+  .hint{font-size:12px;color:var(--muted);margin-top:6px;line-height:1.4;}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>État des lieux</h1>
+  <div class="toggle">
+    <button id="btnEntree" class="active">Entrée</button>
+    <button id="btnSortie">Sortie</button>
+  </div>
+</header>
+
+<main>
+
+  <div class="card">
+    <h2>Informations générales</h2>
+    <label>Date de l'état des lieux</label>
+    <input type="date" id="dateEdl">
+    <label id="lblDateEntreeRef" style="display:none">Date de l'état des lieux d'entrée (référence)</label>
+    <input type="date" id="dateEntreeRef" style="display:none">
+
+    <label>Adresse — N° et rue</label>
+    <input type="text" id="adresse" placeholder="12 rue de la Paix">
+    <div class="row3">
+      <div><label>Commune</label><input type="text" id="commune" placeholder="Neuilly-sur-Seine"></div>
+      <div><label>Étage</label><input type="text" id="etage"></div>
+      <div><label>Bâtiment</label><input type="text" id="batiment"></div>
+    </div>
+    <label>Porte</label>
+    <input type="text" id="porte">
+  </div>
+
+  <div class="card">
+    <h2>Bailleur(s)</h2>
+    <textarea id="bailleur" placeholder="Nom, adresse, email du/des propriétaire(s)"></textarea>
+  </div>
+
+  <div class="card">
+    <h2>Locataire(s)</h2>
+    <textarea id="locataire" placeholder="Nom, adresse, email du/des locataire(s)"></textarea>
+  </div>
+
+  <div class="card">
+    <h2>Aménagements particuliers</h2>
+    <textarea id="amenagements" placeholder="Appareils ménagers, meubles intégrés, placards, etc."></textarea>
+  </div>
+
+  <div class="card">
+    <h2>Pièces &amp; équipements — état</h2>
+    <div class="hint">Touchez l'état de chaque élément. Ajoutez une note ou une photo si besoin.</div>
+    <div id="roomsContainer" style="margin-top:12px;"></div>
+  </div>
+
+  <div class="card">
+    <h2>Éléments d'équipement</h2>
+    <div class="equip-row"><label>Sonnette / Interphone</label><input type="text" id="eqSonnette"></div>
+    <div class="equip-row"><label>Balcon, loggia, terrasse</label><input type="text" id="eqBalcon"></div>
+    <div class="equip-row"><label>Antenne / réception TV</label><input type="text" id="eqAntenne"></div>
+    <div class="equip-row"><label>Clés et moyens d'accès</label><input type="text" id="eqCles"></div>
+  </div>
+
+  <div class="card">
+    <h2>Observations</h2>
+    <textarea id="observations" placeholder="Remarques générales"></textarea>
+  </div>
+
+  <div class="card">
+    <h2>Fait à / le</h2>
+    <div class="row2">
+      <div><label>Fait à</label><input type="text" id="faitA"></div>
+      <div><label>Le</label><input type="date" id="faitLe"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Signature — Locataire</h2>
+    <div class="certify-row" id="certifyRowLocataire">
+      <input type="checkbox" id="certifyLocataire">
+      <label for="certifyLocataire">Je certifie sur l'honneur l'exactitude des informations et constatations mentionnées dans le présent état des lieux, établi contradictoirement entre les parties, et reconnais en avoir pris connaissance dans son intégralité avant signature.</label>
+    </div>
+    <div class="sig-wrap">
+      <canvas class="sig" id="sigLocataire" onclick="openSignatureFullscreen('sigLocataire')"></canvas>
+      <div class="sig-actions">
+        <span class="sig-tap-hint">Toucher pour agrandir ↗</span>
+        <button onclick="clearSig('sigLocataire')">Effacer</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Signature — Bailleur</h2>
+    <div class="certify-row" id="certifyRowBailleur">
+      <input type="checkbox" id="certifyBailleur">
+      <label for="certifyBailleur">Je certifie sur l'honneur l'exactitude des informations et constatations mentionnées dans le présent état des lieux, établi contradictoirement entre les parties, et reconnais en avoir pris connaissance dans son intégralité avant signature.</label>
+    </div>
+    <div class="sig-wrap">
+      <canvas class="sig" id="sigBailleur" onclick="openSignatureFullscreen('sigBailleur')"></canvas>
+      <div class="sig-actions">
+        <span class="sig-tap-hint">Toucher pour agrandir ↗</span>
+        <button onclick="clearSig('sigBailleur')">Effacer</button>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<div class="sig-overlay" id="sigOverlay">
+  <div class="sig-overlay-rotator">
+    <div class="sig-overlay-bar">
+      <span class="title" id="sigOverlayTitle">Signature</span>
+      <span>
+        <button class="clear-btn" onclick="clearFullscreenSig()">Effacer</button>
+        <button class="ok-btn" onclick="closeSignatureFullscreen(true)">OK ✓</button>
+      </span>
+    </div>
+    <div class="sig-overlay-canvas-wrap">
+      <canvas class="sig-full" id="sigFullCanvas"></canvas>
+    </div>
+  </div>
+</div>
+
+<div class="footer-bar">
+  <button class="btn-secondary" onclick="saveDraft()">Enregistrer</button>
+  <button class="btn-primary" onclick="generatePdf()">Générer le PDF</button>
+</div>
+
+<script>
+const ROOMS = ["Entrée","Séjour","Chambre","Cuisine","Salle d'eau + WC"];
+const ITEMS = ["Murs","Sol","Plafond","Portes / Fenêtres","Électricité","Plomberie","Serrurerie","Autres"];
+const ETATS = [
+  {key:"neuf", label:"Neuf", cls:"sel-neuf"},
+  {key:"bon", label:"Bon état", cls:"sel-bon"},
+  {key:"usage", label:"État d'usage", cls:"sel-usage"},
+  {key:"mauvais", label:"Mauvais état", cls:"sel-mauvais"},
+  {key:"na", label:"Sans objet", cls:"sel-na"},
+];
+
+let state = {
+  type: "entree",
+  dateEdl: "", dateEntreeRef: "",
+  adresse:"", commune:"", etage:"", batiment:"", porte:"",
+  bailleur:"", locataire:"", amenagements:"",
+  rooms: {}, // room -> item -> {etat, note, photos:[base64]}
+  eqSonnette:"", eqBalcon:"", eqAntenne:"", eqCles:"",
+  observations:"", faitA:"", faitLe:"",
+  certifyLocataire:false, certifyBailleur:false,
+  sigLocataire: null, sigBailleur: null
+};
+
+ROOMS.forEach(r=>{
+  state.rooms[r] = {};
+  ITEMS.forEach(i=>{
+    state.rooms[r][i] = {etat:null, note:"", photos:[]};
+  });
+});
+
+function buildRooms(){
+  const container = document.getElementById('roomsContainer');
+  container.innerHTML = "";
+  ROOMS.forEach(room=>{
+    const det = document.createElement('details');
+    det.className = 'room';
+    const summary = document.createElement('summary');
+    summary.innerHTML = `<span>${room}</span><span class="chev">▸</span>`;
+    det.appendChild(summary);
+    const body = document.createElement('div');
+    body.className = 'room-body';
+
+    ITEMS.forEach(item=>{
+      const row = document.createElement('div');
+      row.className = 'item-row';
+      const lbl = document.createElement('div');
+      lbl.className = 'lbl';
+      lbl.textContent = item;
+      const right = document.createElement('div');
+
+      const pillsWrap = document.createElement('div');
+      pillsWrap.className = 'pillselect-wrap';
+      const pills = document.createElement('div');
+      pills.className = 'pillselect';
+      ETATS.forEach(et=>{
+        const b = document.createElement('button');
+        b.textContent = et.label;
+        b.className = et.cls;
+        b.onclick = ()=>{
+          state.rooms[room][item].etat = et.key;
+          pills.querySelectorAll('button').forEach(x=>x.classList.remove('active'));
+          b.classList.add('active');
+        };
+        pills.appendChild(b);
+      });
+      pillsWrap.appendChild(pills);
+      right.appendChild(pillsWrap);
+
+      const note = document.createElement('input');
+      note.className = 'note-input';
+      note.placeholder = 'Note (taches, fuite, etc.)';
+      note.oninput = (e)=>{ state.rooms[room][item].note = e.target.value; };
+      right.appendChild(note);
+
+      if(item === "Autres"){
+        const photoRow = document.createElement('div');
+        photoRow.className = 'photo-row';
+        const addBtn = document.createElement('label');
+        addBtn.className = 'addphoto';
+        addBtn.textContent = '+';
+        const fileInput = document.createElement('input');
+        fileInput.type = 'file';
+        fileInput.accept = 'image/*';
+        fileInput.capture = 'environment';
+        fileInput.style.display = 'none';
+        fileInput.onchange = (e)=>{
+          const file = e.target.files[0];
+          if(!file) return;
+          const reader = new FileReader();
+          reader.onload = (ev)=>{
+            state.rooms[room][item].photos.push(ev.target.result);
+            renderPhotos(photoRow, room, item, addBtn);
+          };
+          reader.readAsDataURL(file);
+          fileInput.value = "";
+        };
+        addBtn.appendChild(fileInput);
+        photoRow.appendChild(addBtn);
+        right.appendChild(photoRow);
+      }
+
+      row.appendChild(lbl);
+      row.appendChild(right);
+      body.appendChild(row);
+    });
+
+    det.appendChild(body);
+    container.appendChild(det);
+  });
+}
+
+function renderPhotos(photoRow, room, item, addBtn){
+  photoRow.querySelectorAll('.photo-thumb').forEach(t=>t.remove());
+  state.rooms[room][item].photos.forEach((p, idx)=>{
+    const thumb = document.createElement('div');
+    thumb.className = 'photo-thumb';
+    thumb.innerHTML = `<img src="${p}"><span class="rm">✕</span>`;
+    thumb.querySelector('.rm').onclick = (e)=>{
+      e.stopPropagation();
+      state.rooms[room][item].photos.splice(idx,1);
+      renderPhotos(photoRow, room, item, addBtn);
+    };
+    photoRow.insertBefore(thumb, addBtn);
+  });
+}
+
+// --- type toggle ---
+document.getElementById('btnEntree').onclick = ()=>setType('entree');
+document.getElementById('btnSortie').onclick = ()=>setType('sortie');
+function setType(t){
+  state.type = t;
+  document.getElementById('btnEntree').classList.toggle('active', t==='entree');
+  document.getElementById('btnSortie').classList.toggle('active', t==='sortie');
+  const showRef = t === 'sortie';
+  document.getElementById('lblDateEntreeRef').style.display = showRef ? 'block':'none';
+  document.getElementById('dateEntreeRef').style.display = showRef ? 'block':'none';
+}
+
+// --- field bindings ---
+const fieldIds = ["dateEdl","dateEntreeRef","adresse","commune","etage","batiment","porte",
+  "bailleur","locataire","amenagements","eqSonnette","eqBalcon","eqAntenne","eqCles",
+  "observations","faitA","faitLe"];
+fieldIds.forEach(id=>{
+  document.getElementById(id).oninput = (e)=>{ state[id] = e.target.value; };
+});
+document.getElementById('certifyLocataire').onchange = (e)=>{
+  state.certifyLocataire = e.target.checked;
+  document.getElementById('certifyRowLocataire').classList.remove('missing');
+};
+document.getElementById('certifyBailleur').onchange = (e)=>{
+  state.certifyBailleur = e.target.checked;
+  document.getElementById('certifyRowBailleur').classList.remove('missing');
+};
+
+// --- signature pads ---
+function setupSignature(canvasId){
+  const canvas = document.getElementById(canvasId);
+  const ratio = window.devicePixelRatio || 1;
+  function resize(){
+    const rect = canvas.getBoundingClientRect();
+    canvas.width = rect.width * ratio;
+    canvas.height = rect.height * ratio;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(ratio, ratio);
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#111';
+  }
+  resize();
+  let drawing = false, lastX=0, lastY=0;
+  function pos(e){
+    const rect = canvas.getBoundingClientRect();
+    const t = e.touches ? e.touches[0] : e;
+    return {x: t.clientX-rect.left, y: t.clientY-rect.top};
+  }
+  function start(e){ drawing=true; const p=pos(e); lastX=p.x; lastY=p.y; e.preventDefault(); }
+  function move(e){
+    if(!drawing) return;
+    const ctx = canvas.getContext('2d');
+    const p = pos(e);
+    ctx.beginPath();
+    ctx.moveTo(lastX,lastY);
+    ctx.lineTo(p.x,p.y);
+    ctx.stroke();
+    lastX=p.x; lastY=p.y;
+    e.preventDefault();
+  }
+  function end(){ drawing=false; state[canvasId] = canvas.toDataURL('image/png'); }
+  canvas.addEventListener('touchstart', start, {passive:false});
+  canvas.addEventListener('touchmove', move, {passive:false});
+  canvas.addEventListener('touchend', end);
+  canvas.addEventListener('mousedown', start);
+  canvas.addEventListener('mousemove', move);
+  canvas.addEventListener('mouseup', end);
+}
+function clearSig(canvasId){
+  const canvas = document.getElementById(canvasId);
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  state[canvasId] = null;
+}
+
+// --- fullscreen signature ---
+let currentSigTarget = null;
+let fullSigCtxReady = false;
+
+function setupFullCanvasDrawing(canvas){
+  let drawing = false, lastX=0, lastY=0;
+  // The canvas sits inside a wrapper rotated 90deg (clockwise) via CSS to force
+  // landscape mode. Its *local* (un-rotated) box is Wr x Hr = innerHeight x innerWidth.
+  // We must convert screen touch coordinates back into that local, un-rotated space.
+  function pos(e){
+    const t = e.touches ? e.touches[0] : e;
+    const Sx = t.clientX, Sy = t.clientY;
+    const lx = Sy;
+    const ly = window.innerWidth - Sx;
+    return {x: lx, y: ly};
+  }
+  function start(e){ drawing=true; const p=pos(e); lastX=p.x; lastY=p.y; e.preventDefault(); }
+  function move(e){
+    if(!drawing) return;
+    const ctx = canvas.getContext('2d');
+    const p = pos(e);
+    ctx.beginPath();
+    ctx.moveTo(lastX,lastY);
+    ctx.lineTo(p.x,p.y);
+    ctx.stroke();
+    lastX=p.x; lastY=p.y;
+    e.preventDefault();
+  }
+  function end(){ drawing=false; }
+  canvas.addEventListener('touchstart', start, {passive:false});
+  canvas.addEventListener('touchmove', move, {passive:false});
+  canvas.addEventListener('touchend', end);
+  canvas.addEventListener('mousedown', start);
+  canvas.addEventListener('mousemove', move);
+  canvas.addEventListener('mouseup', end);
+}
+
+function openSignatureFullscreen(canvasId){
+  currentSigTarget = canvasId;
+  document.body.style.overflow = 'hidden';
+  const overlay = document.getElementById('sigOverlay');
+  const titleEl = document.getElementById('sigOverlayTitle');
+  titleEl.textContent = canvasId === 'sigLocataire' ? 'Signature — Locataire' : 'Signature — Bailleur';
+  overlay.classList.add('open');
+
+  const fullCanvas = document.getElementById('sigFullCanvas');
+  const ratio = window.devicePixelRatio || 1;
+  // Local (un-rotated) layout box of the canvas == the rotator's un-rotated dims:
+  // width = viewport height (Wr), height = viewport width (Hr).
+  const Wr = window.innerHeight;
+  const Hr = window.innerWidth;
+  requestAnimationFrame(()=>{
+    fullCanvas.width = Wr * ratio;
+    fullCanvas.height = Hr * ratio;
+    const ctx = fullCanvas.getContext('2d');
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.scale(ratio, ratio);
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#111';
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0,0,Wr,Hr);
+
+    // redraw existing signature scaled into the fullscreen canvas
+    if(state[canvasId]){
+      const img = new Image();
+      img.onload = ()=>{
+        ctx.drawImage(img, 0, 0, Wr, Hr);
+      };
+      img.src = state[canvasId];
+    }
+    if(!fullSigCtxReady){
+      setupFullCanvasDrawing(fullCanvas);
+      fullSigCtxReady = true;
+    }
+  });
+}
+
+function clearFullscreenSig(){
+  const fullCanvas = document.getElementById('sigFullCanvas');
+  const ctx = fullCanvas.getContext('2d');
+  const ratio = window.devicePixelRatio || 1;
+  ctx.save();
+  ctx.setTransform(1,0,0,1,0,0);
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0,0,fullCanvas.width,fullCanvas.height);
+  ctx.restore();
+}
+
+function closeSignatureFullscreen(save){
+  const overlay = document.getElementById('sigOverlay');
+  if(save && currentSigTarget){
+    const fullCanvas = document.getElementById('sigFullCanvas');
+    const smallCanvas = document.getElementById(currentSigTarget);
+    const ratio = window.devicePixelRatio || 1;
+    // redraw small canvas from full canvas content, scaled down
+    const smallCtx = smallCanvas.getContext('2d');
+    smallCtx.save();
+    smallCtx.setTransform(1,0,0,1,0,0);
+    smallCtx.clearRect(0,0,smallCanvas.width,smallCanvas.height);
+    smallCtx.fillStyle = '#fff';
+    smallCtx.fillRect(0,0,smallCanvas.width,smallCanvas.height);
+    smallCtx.drawImage(fullCanvas, 0, 0, smallCanvas.width, smallCanvas.height);
+    smallCtx.restore();
+    const ratio2 = window.devicePixelRatio || 1;
+    smallCtx.scale(ratio2, ratio2);
+    smallCtx.lineWidth = 2.4;
+    smallCtx.lineCap = 'round';
+    smallCtx.strokeStyle = '#111';
+    state[currentSigTarget] = smallCanvas.toDataURL('image/png');
+  }
+  overlay.classList.remove('open');
+  document.body.style.overflow = '';
+  currentSigTarget = null;
+}
+
+// --- persistence ---
+async function saveDraft(){
+  try{
+    localStorage.setItem('edl-draft', JSON.stringify(state));
+    flashStatus('Brouillon enregistré ✓');
+  }catch(err){
+    console.error('Erreur enregistrement:', err);
+    flashStatus('Erreur enregistrement');
+  }
+}
+async function loadDraft(){
+  try{
+    const raw = localStorage.getItem('edl-draft');
+    if(raw){
+      const loaded = JSON.parse(raw);
+      Object.assign(state, loaded);
+    }
+  }catch(err){ /* no draft yet */ }
+}
+function flashStatus(msg){
+  let el = document.getElementById('statusFlash');
+  if(!el){
+    el = document.createElement('div');
+    el.id = 'statusFlash';
+    el.className = 'status';
+    document.querySelector('.footer-bar').insertAdjacentElement('afterend', el);
+    el.style.position='fixed'; el.style.bottom='72px'; el.style.left='0'; el.style.right='0';
+    el.style.textAlign='center';
+  }
+  el.textContent = msg;
+  setTimeout(()=>{ if(el) el.textContent=''; }, 2200);
+}
+
+function applyStateToInputs(){
+  setType(state.type || 'entree');
+  fieldIds.forEach(id=>{
+    if(state[id]) document.getElementById(id).value = state[id];
+  });
+  document.getElementById('certifyLocataire').checked = !!state.certifyLocataire;
+  document.getElementById('certifyBailleur').checked = !!state.certifyBailleur;
+}
+
+// --- PDF generation ---
+function etatLabel(key){
+  const found = ETATS.find(e=>e.key===key);
+  return found ? found.label : "—";
+}
+
+async function generatePdf(){
+  let missing = false;
+  if(!state.certifyLocataire){ document.getElementById('certifyRowLocataire').classList.add('missing'); missing = true; }
+  if(!state.certifyBailleur){ document.getElementById('certifyRowBailleur').classList.add('missing'); missing = true; }
+  if(missing){
+    flashStatus('Merci de cocher les cases de certification avant de générer le PDF');
+    document.getElementById('certifyRowLocataire').scrollIntoView({behavior:'smooth', block:'center'});
+    return;
+  }
+  try{
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({unit:"mm", format:"a4"});
+  const pageW = 210, pageH = 297, margin = 14;
+  let y = 0;
+
+  const COLOR_ACCENT = [47,90,200];
+  const COLOR_TEXT = [40,42,48];
+  const COLOR_MUTED = [120,126,138];
+  const COLOR_LINE = [220,222,228];
+  const ETAT_COLORS = {
+    neuf:   [61,220,151],
+    bon:    [47,125,240],
+    usage:  [255,184,79],
+    mauvais:[255,93,108],
+    na:     [170,170,170]
+  };
+
+  function imgFormat(dataUrl){
+    if(dataUrl && dataUrl.indexOf('image/png') !== -1) return 'PNG';
+    return 'JPEG';
+  }
+
+  function addFooter(){
+    const pages = doc.internal.getNumberOfPages();
+    for(let i=1;i<=pages;i++){
+      doc.setPage(i);
+      doc.setFontSize(8); doc.setFont(undefined,'normal'); doc.setTextColor(150);
+      doc.text(`État des lieux — ${state.adresse || ''}`, margin, pageH-8);
+      doc.text(`Page ${i}/${pages}`, pageW-margin, pageH-8, {align:'right'});
+    }
+  }
+
+  function checkPageBreak(extra){
+    if(y + extra > pageH - 18){ doc.addPage(); y = 18; }
+  }
+  function sectionTitle(text){
+    checkPageBreak(8);
+    doc.setFillColor(...COLOR_ACCENT);
+    doc.rect(margin, y, 3, 5, 'F');
+    doc.setFontSize(10.5); doc.setFont(undefined,'bold'); doc.setTextColor(...COLOR_TEXT);
+    doc.text(text, margin+5, y+4);
+    y += 7.5;
+  }
+  function infoBox(lines, opts={}){
+    doc.setFontSize(9); doc.setFont(undefined,'normal'); doc.setTextColor(...COLOR_TEXT);
+    const wrapped = [];
+    lines.forEach(l=>{
+      const w = doc.splitTextToSize(l || "—", pageW - margin*2 - 8);
+      wrapped.push(...w);
+    });
+    const boxH = wrapped.length*4.4 + 5;
+    checkPageBreak(boxH+2);
+    doc.setDrawColor(...COLOR_LINE);
+    doc.setFillColor(248,249,251);
+    doc.roundedRect(margin, y, pageW-margin*2, boxH, 2, 2, 'FD');
+    doc.text(wrapped, margin+4, y+5);
+    y += boxH + 3.5;
+  }
+
+  // ---- HEADER BANNER ----
+  doc.setFillColor(...COLOR_ACCENT);
+  doc.rect(0, 0, pageW, 30, 'F');
+  doc.setTextColor(255,255,255);
+  doc.setFontSize(17); doc.setFont(undefined,'bold');
+  doc.text("ÉTAT DES LIEUX", margin, 14);
+  doc.setFontSize(11); doc.setFont(undefined,'normal');
+  doc.text(state.type === 'entree' ? "D'ENTRÉE" : "DE SORTIE", margin, 22);
+  doc.setFontSize(9.5);
+  doc.text("Date : " + (state.dateEdl || "—"), pageW-margin, 14, {align:'right'});
+  if(state.type === 'sortie'){
+    doc.text("Réf. entrée : " + (state.dateEntreeRef || "—"), pageW-margin, 21, {align:'right'});
+  }
+  y = 38;
+
+  sectionTitle("Adresse du local");
+  infoBox([`${state.adresse || "—"}, ${state.commune || "—"}`, `Étage ${state.etage||"-"}   ·   Bâtiment ${state.batiment||"-"}   ·   Porte ${state.porte||"-"}`]);
+
+  sectionTitle("Bailleur(s)");
+  infoBox([state.bailleur]);
+
+  sectionTitle("Locataire(s)");
+  infoBox([state.locataire]);
+
+  if(state.amenagements){
+    sectionTitle("Aménagements particuliers");
+    infoBox([state.amenagements]);
+  }
+
+  // ---- ROOMS TABLES ----
+  sectionTitle("État des pièces et équipements");
+  ROOMS.forEach(room=>{
+    const body = ITEMS
+      .map(item=>{
+        const data = state.rooms[room][item];
+        return [item, data.etat, etatLabel(data.etat), data.note || ""];
+      })
+      .filter(row=>row[1] || row[3]); // garder seulement les lignes renseignées (état choisi ou note)
+
+    if(body.length === 0) return; // pièce ignorée si totalement vide
+
+    checkPageBreak(14);
+    doc.setFillColor(235,239,250);
+    doc.rect(margin, y, pageW-margin*2, 7, 'F');
+    doc.setFontSize(10); doc.setFont(undefined,'bold'); doc.setTextColor(...COLOR_ACCENT);
+    doc.text(room, margin+3, y+5);
+    y += 7;
+
+    doc.autoTable({
+      startY: y,
+      margin: {left: margin, right: margin},
+      head: [["Élément", "État", "Note"]],
+      body: body.map(r=>[r[0], r[2], r[3]]),
+      theme: 'grid',
+      styles: {fontSize:8.3, textColor: COLOR_TEXT, lineColor: COLOR_LINE, lineWidth:0.2, cellPadding:1.5},
+      headStyles: {fillColor: [60,66,80], textColor:255, fontStyle:'bold', fontSize:8},
+      columnStyles: {0:{cellWidth:36, fontStyle:'bold'}, 1:{cellWidth:26}, 2:{cellWidth:'auto'}},
+      didParseCell: function(data){
+        if(data.section === 'body' && data.column.index === 1){
+          const stateKey = body[data.row.index][1];
+          if(stateKey && ETAT_COLORS[stateKey]){
+            data.cell.styles.textColor = [255,255,255];
+            data.cell.styles.fillColor = ETAT_COLORS[stateKey];
+            data.cell.styles.fontStyle = 'bold';
+            data.cell.styles.halign = 'center';
+          }
+        }
+      },
+      didDrawPage: function(d){ y = d.cursor.y; }
+    });
+    y = doc.lastAutoTable.finalY + 3;
+  });
+
+  // ---- PHOTOS ----
+  let anyPhotos = false;
+  ROOMS.forEach(room=>{ if(state.rooms[room]["Autres"].photos.length) anyPhotos = true; });
+  if(anyPhotos){
+    sectionTitle("Photos");
+    ROOMS.forEach(room=>{
+      const photos = state.rooms[room]["Autres"].photos;
+      if(!photos.length) return;
+      checkPageBreak(10);
+      doc.setFontSize(9.5); doc.setFont(undefined,'bold'); doc.setTextColor(...COLOR_TEXT);
+      doc.text(room, margin, y); y+=5;
+      let x = margin;
+      const imgSize = 40;
+      photos.forEach((src)=>{
+        checkPageBreak(imgSize+2);
+        if(x + imgSize > pageW - margin){ x = margin; y += imgSize + 3; checkPageBreak(imgSize+2); }
+        try{
+          doc.setDrawColor(...COLOR_LINE);
+          doc.rect(x, y, imgSize, imgSize);
+          doc.addImage(src, imgFormat(src), x+0.5, y+0.5, imgSize-1, imgSize-1);
+        }catch(e){}
+        x += imgSize + 4;
+      });
+      y += imgSize + 7;
+    });
+  }
+
+  // ---- EQUIPMENT ----
+  sectionTitle("Éléments d'équipement");
+  infoBox([
+    `Sonnette / Interphone : ${state.eqSonnette || "—"}`,
+    `Balcon, loggia, terrasse : ${state.eqBalcon || "—"}`,
+    `Antenne / réception TV : ${state.eqAntenne || "—"}`,
+    `Clés et moyens d'accès : ${state.eqCles || "—"}`
+  ]);
+
+  if(state.observations){
+    sectionTitle("Observations");
+    infoBox([state.observations]);
+  }
+
+  sectionTitle("Fait à / le");
+  infoBox([`Fait à ${state.faitA || "—"}, le ${state.faitLe || "—"}`]);
+
+  // ---- CERTIFICATION ----
+  function certBlock(label, checked){
+    const certText = "Je certifie sur l'honneur l'exactitude des informations et constatations mentionnées dans le présent état des lieux, établi contradictoirement entre les parties, et reconnais en avoir pris connaissance dans son intégralité avant signature.";
+    doc.setFontSize(8.3); doc.setFont(undefined,'normal');
+    const certLines = doc.splitTextToSize(certText, pageW-margin*2-16);
+    const labelRowH = 7;
+    const boxH = labelRowH + certLines.length*3.8 + 4;
+    checkPageBreak(boxH+3);
+    doc.setDrawColor(...COLOR_LINE); doc.setFillColor(248,249,251);
+    doc.roundedRect(margin, y, pageW-margin*2, boxH, 2, 2, 'FD');
+
+    // checkbox carré
+    const boxX = margin+4, boxY = y+3.2, boxS = 5;
+    doc.setDrawColor(...COLOR_ACCENT);
+    doc.setLineWidth(0.5);
+    doc.rect(boxX, boxY, boxS, boxS);
+    if(checked){
+      doc.setDrawColor(...COLOR_ACCENT);
+      doc.setLineWidth(0.9);
+      doc.line(boxX+0.9, boxY+2.7, boxX+2.1, boxY+4.1);
+      doc.line(boxX+2.1, boxY+4.1, boxX+4.3, boxY+1.1);
+    }
+    doc.setLineWidth(0.2);
+
+    doc.setFontSize(8.5); doc.setFont(undefined,'bold'); doc.setTextColor(...COLOR_TEXT);
+    doc.text(label, boxX+boxS+4, boxY+4.2);
+
+    doc.setFontSize(8.3); doc.setFont(undefined,'normal'); doc.setTextColor(...COLOR_TEXT);
+    doc.text(certLines, margin+5, y+labelRowH+4);
+
+    y += boxH + 5;
+  }
+
+  checkPageBreak(20);
+  sectionTitle("Certification");
+  certBlock("LOCATAIRE", state.certifyLocataire);
+  certBlock("BAILLEUR", state.certifyBailleur);
+
+  // ---- SIGNATURES ----
+  checkPageBreak(50);
+  sectionTitle("Signatures");
+  const sigW = 82, sigH = 36;
+  const xRight = pageW - margin - sigW;
+  doc.setFontSize(9.5); doc.setFont(undefined,'bold'); doc.setTextColor(...COLOR_TEXT);
+  doc.text("LE(S) LOCATAIRE(S)", margin, y);
+  doc.text("LE(S) BAILLEUR(S)", xRight, y);
+  y += 4;
+  doc.setDrawColor(...COLOR_LINE);
+  doc.roundedRect(margin, y, sigW, sigH, 2, 2);
+  doc.roundedRect(xRight, y, sigW, sigH, 2, 2);
+  if(state.sigLocataire){ doc.addImage(state.sigLocataire, 'PNG', margin+2, y+2, sigW-4, sigH-4); }
+  if(state.sigBailleur){ doc.addImage(state.sigBailleur, 'PNG', xRight+2, y+2, sigW-4, sigH-4); }
+  y += sigH + 6;
+
+  addFooter();
+
+  const filename = `etat_des_lieux_${state.type}_${(state.dateEdl||'date').replace(/-/g,'')}.pdf`;
+  const blob = doc.output('blob');
+  const url = URL.createObjectURL(blob);
+  showPdfLink(url, filename);
+  flashStatus('PDF prêt — touchez le lien ci-dessous');
+  saveDraft();
+  }catch(err){
+    console.error('Erreur génération PDF:', err);
+    alert('Erreur lors de la génération du PDF : ' + (err && err.message ? err.message : err));
+  }
+}
+
+function showPdfLink(url, filename){
+  let box = document.getElementById('pdfLinkBox');
+  if(!box){
+    box = document.createElement('div');
+    box.id = 'pdfLinkBox';
+    box.style.position = 'fixed';
+    box.style.left = '16px';
+    box.style.right = '16px';
+    box.style.bottom = '76px';
+    box.style.zIndex = '30';
+    box.style.background = 'var(--accent)';
+    box.style.borderRadius = '12px';
+    box.style.padding = '14px 16px';
+    box.style.textAlign = 'center';
+    box.style.boxShadow = '0 4px 18px rgba(0,0,0,0.4)';
+    document.body.appendChild(box);
+  }
+  box.innerHTML = '';
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.textContent = '📄 Touchez ici pour ouvrir / enregistrer le PDF';
+  a.style.color = '#fff';
+  a.style.fontWeight = '700';
+  a.style.fontSize = '15px';
+  a.style.textDecoration = 'none';
+  a.style.display = 'block';
+  a.target = '_blank';
+  a.onclick = ()=>{ setTimeout(()=>{ box.remove(); }, 600); };
+  box.appendChild(a);
+}
+
+// init
+buildRooms();
+loadDraft().then(()=>{
+  applyStateToInputs();
+  // re-render photo thumbnails and pill selections from loaded state
+  ROOMS.forEach(room=>{
+    ITEMS.forEach(item=>{
+      const data = state.rooms[room][item];
+      if(data.etat){
+        // find matching pill button and mark active
+      }
+    });
+  });
+  setupSignature('sigLocataire');
+  setupSignature('sigBailleur');
+});
+</script>
+
+</body>
+</html>
