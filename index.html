@@ -1153,8 +1153,8 @@ async function generatePdf(){
   const url = URL.createObjectURL(blob);
   const sizeKo = Math.round(blob.size/1024);
   console.log('Taille du PDF :', sizeKo, 'Ko');
-  showPdfLink(url, filename);
-  flashStatus(`PDF prêt (${sizeKo < 1024 ? sizeKo + ' Ko' : (sizeKo/1024).toFixed(1) + ' Mo'}) — touchez le lien`);
+  showPdfLink(url, filename, blob);
+  flashStatus(`PDF prêt — ${sizeKo < 1024 ? sizeKo + ' Ko' : (sizeKo/1024).toFixed(1) + ' Mo'}`);
   saveDraft();
   }catch(err){
     console.error('Erreur génération PDF:', err);
@@ -1162,7 +1162,13 @@ async function generatePdf(){
   }
 }
 
-function showPdfLink(url, filename){
+let lastPdfUrl = null;
+
+function showPdfLink(url, filename, blob){
+  // libère l'URL du PDF précédent pour éviter les doublons en mémoire
+  if(lastPdfUrl){ try{ URL.revokeObjectURL(lastPdfUrl); }catch(e){} }
+  lastPdfUrl = url;
+
   let box = document.getElementById('pdfLinkBox');
   if(!box){
     box = document.createElement('div');
@@ -1172,26 +1178,58 @@ function showPdfLink(url, filename){
     box.style.right = '16px';
     box.style.bottom = '76px';
     box.style.zIndex = '30';
-    box.style.background = 'var(--accent)';
-    box.style.borderRadius = '12px';
-    box.style.padding = '14px 16px';
-    box.style.textAlign = 'center';
-    box.style.boxShadow = '0 4px 18px rgba(0,0,0,0.4)';
+    box.style.borderRadius = '14px';
+    box.style.padding = '12px';
+    box.style.background = 'var(--card)';
+    box.style.border = '1px solid var(--line)';
+    box.style.boxShadow = '0 6px 24px rgba(0,0,0,0.45)';
     document.body.appendChild(box);
   }
   box.innerHTML = '';
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.textContent = '📄 Touchez ici pour ouvrir / enregistrer le PDF';
-  a.style.color = '#fff';
-  a.style.fontWeight = '700';
-  a.style.fontSize = '15px';
-  a.style.textDecoration = 'none';
-  a.style.display = 'block';
-  a.target = '_blank';
-  a.onclick = ()=>{ setTimeout(()=>{ box.remove(); }, 600); };
-  box.appendChild(a);
+
+  const title = document.createElement('div');
+  title.textContent = 'PDF généré';
+  title.style.cssText = 'color:var(--muted);font-size:12px;text-align:center;margin-bottom:9px;';
+  box.appendChild(title);
+
+  const row = document.createElement('div');
+  row.style.cssText = 'display:flex;gap:8px;';
+  box.appendChild(row);
+
+  const file = new File([blob], filename, {type:'application/pdf'});
+  const canShareFile = !!(navigator.canShare && navigator.canShare({files:[file]}));
+
+  // Partage natif iOS : n'envoie QUE le fichier PDF (pas la page web)
+  if(canShareFile){
+    const shareBtn = document.createElement('button');
+    shareBtn.textContent = 'Partager le PDF';
+    shareBtn.style.cssText = 'flex:2;padding:13px 0;border:none;border-radius:11px;background:var(--accent);color:#fff;font-size:15px;font-weight:700;';
+    shareBtn.onclick = async ()=>{
+      try{
+        await navigator.share({files:[file], title: filename});
+        box.remove();
+      }catch(e){
+        if(e && e.name !== 'AbortError'){
+          alert("Le partage n'a pas abouti. Utilisez « Enregistrer » puis partagez depuis l'app Fichiers.");
+        }
+      }
+    };
+    row.appendChild(shareBtn);
+  }
+
+  // Téléchargement classique, sans ouvrir d'onglet (évite le doublon "page web en PDF")
+  const dl = document.createElement('a');
+  dl.href = url;
+  dl.download = filename;
+  dl.textContent = 'Enregistrer';
+  dl.style.cssText = 'flex:1;padding:13px 0;border-radius:11px;background:var(--card2);color:var(--text);font-size:15px;font-weight:700;text-align:center;text-decoration:none;';
+  row.appendChild(dl);
+
+  const close = document.createElement('button');
+  close.textContent = 'Fermer';
+  close.style.cssText = 'width:100%;margin-top:8px;padding:8px 0;border:none;background:none;color:var(--muted);font-size:13px;';
+  close.onclick = ()=>box.remove();
+  box.appendChild(close);
 }
 
 // init
