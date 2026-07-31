@@ -339,6 +339,76 @@ ROOMS.forEach(r=>{
   });
 });
 
+// Réduit une image (dataURL) : redimensionne au plus grand côté maxDim
+// et ré-encode en JPEG compressé. Divise typiquement le poids par 20 à 40.
+function compressImage(dataUrl, maxDim, quality){
+  return new Promise((resolve)=>{
+    const img = new Image();
+    img.onload = ()=>{
+      let w = img.width, h = img.height;
+      if(w > maxDim || h > maxDim){
+        if(w >= h){ h = Math.round(h * maxDim / w); w = maxDim; }
+        else { w = Math.round(w * maxDim / h); h = maxDim; }
+      }
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0,0,w,h);
+      ctx.drawImage(img, 0, 0, w, h);
+      try{ resolve(c.toDataURL('image/jpeg', quality)); }
+      catch(e){ resolve(dataUrl); }
+    };
+    img.onerror = ()=>resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
+// Recadre une signature sur son tracé réel et l'exporte en JPEG léger.
+function trimSignature(dataUrl){
+  return new Promise((resolve)=>{
+    const img = new Image();
+    img.onload = ()=>{
+      const c = document.createElement('canvas');
+      c.width = img.width; c.height = img.height;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0,0,c.width,c.height);
+      ctx.drawImage(img,0,0);
+      let minX=c.width, minY=c.height, maxX=0, maxY=0, found=false;
+      try{
+        const d = ctx.getImageData(0,0,c.width,c.height).data;
+        for(let y=0;y<c.height;y++){
+          for(let x=0;x<c.width;x++){
+            const i=(y*c.width+x)*4;
+            if(d[i]<200 || d[i+1]<200 || d[i+2]<200){
+              found=true;
+              if(x<minX)minX=x; if(x>maxX)maxX=x;
+              if(y<minY)minY=y; if(y>maxY)maxY=y;
+            }
+          }
+        }
+      }catch(e){ return resolve(dataUrl); }
+      if(!found) return resolve(null);
+      const pad = 12;
+      minX=Math.max(0,minX-pad); minY=Math.max(0,minY-pad);
+      maxX=Math.min(c.width,maxX+pad); maxY=Math.min(c.height,maxY+pad);
+      const w=maxX-minX, h=maxY-minY;
+      const out=document.createElement('canvas');
+      const scale=Math.min(1, 700/Math.max(w,h));
+      out.width=Math.max(1,Math.round(w*scale));
+      out.height=Math.max(1,Math.round(h*scale));
+      const octx=out.getContext('2d');
+      octx.fillStyle='#fff';
+      octx.fillRect(0,0,out.width,out.height);
+      octx.drawImage(c, minX, minY, w, h, 0, 0, out.width, out.height);
+      resolve(out.toDataURL('image/jpeg', 0.8));
+    };
+    img.onerror = ()=>resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
 function buildRooms(){
   const container = document.getElementById('roomsContainer');
   container.innerHTML = "";
@@ -399,8 +469,10 @@ function buildRooms(){
           if(!file) return;
           const reader = new FileReader();
           reader.onload = (ev)=>{
-            state.rooms[room][item].photos.push(ev.target.result);
-            renderPhotos(photoRow, room, item, addBtn);
+            compressImage(ev.target.result, 1100, 0.62).then(small=>{
+              state.rooms[room][item].photos.push(small);
+              renderPhotos(photoRow, room, item, addBtn);
+            });
           };
           reader.readAsDataURL(file);
           fileInput.value = "";
@@ -685,243 +757,404 @@ async function generatePdf(){
     return;
   }
   try{
+  flashStatus('Génération du PDF en cours…');
   const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({unit:"mm", format:"a4"});
-  const pageW = 210, pageH = 297, margin = 14;
+  // compress:true active la compression interne du PDF (flux de données zippés)
+  const doc = new jsPDF({unit:"mm", format:"a4", compress:true});
+  const pageW = 210, pageH = 297, margin = 16;
+  const contentW = pageW - margin*2;
   let y = 0;
 
-  const COLOR_ACCENT = [47,90,200];
-  const COLOR_TEXT = [40,42,48];
-  const COLOR_MUTED = [120,126,138];
-  const COLOR_LINE = [220,222,228];
+  const NAVY    = [24,33,56];
+  const ACCENT  = [47,90,200];
+  const TEXT    = [38,41,48];
+  const MUTED   = [125,131,143];
+  const LINE    = [222,225,232];
+  const SOFT    = [246,247,250];
   const ETAT_COLORS = {
-    neuf:   [61,220,151],
-    bon:    [47,125,240],
-    usage:  [255,184,79],
-    mauvais:[255,93,108],
-    na:     [170,170,170]
+    neuf:   [22,163,110],
+    bon:    [37,110,215],
+    usage:  [206,138,20],
+    mauvais:[201,52,68],
+    na:     [140,145,155]
   };
 
-  function imgFormat(dataUrl){
-    if(dataUrl && dataUrl.indexOf('image/png') !== -1) return 'PNG';
-    return 'JPEG';
+  function fmtDate(iso){
+    if(!iso) return "—";
+    const parts = iso.split('-');
+    if(parts.length !== 3) return iso;
+    return `${parts[2]}/${parts[1]}/${parts[0]}`;
   }
-
-  function addFooter(){
-    const pages = doc.internal.getNumberOfPages();
-    for(let i=1;i<=pages;i++){
-      doc.setPage(i);
-      doc.setFontSize(8); doc.setFont(undefined,'normal'); doc.setTextColor(150);
-      doc.text(`État des lieux — ${state.adresse || ''}`, margin, pageH-8);
-      doc.text(`Page ${i}/${pages}`, pageW-margin, pageH-8, {align:'right'});
-    }
-  }
+  function imgFormat(d){ return (d && d.indexOf('image/png') !== -1) ? 'PNG' : 'JPEG'; }
 
   function checkPageBreak(extra){
-    if(y + extra > pageH - 18){ doc.addPage(); y = 18; }
+    if(y + extra > pageH - 18){ doc.addPage(); y = 20; }
   }
+
   function sectionTitle(text){
-    checkPageBreak(8);
-    doc.setFillColor(...COLOR_ACCENT);
-    doc.rect(margin, y, 3, 5, 'F');
-    doc.setFontSize(10.5); doc.setFont(undefined,'bold'); doc.setTextColor(...COLOR_TEXT);
-    doc.text(text, margin+5, y+4);
-    y += 7.5;
+    checkPageBreak(16);
+    doc.setFillColor(...ACCENT);
+    doc.roundedRect(margin, y-0.4, 2.4, 6, 1.2, 1.2, 'F');
+    doc.setFontSize(10); doc.setFont(undefined,'bold'); doc.setTextColor(...NAVY);
+    doc.text(text.toUpperCase(), margin+5.5, y+4.3, {charSpace:0.5});
+    y += 9.5;
   }
-  function infoBox(lines, opts={}){
-    doc.setFontSize(9); doc.setFont(undefined,'normal'); doc.setTextColor(...COLOR_TEXT);
+
+  // Bloc encadré, titre optionnel, largeur libre
+  function panel(x, w, title, lines){
+    doc.setFontSize(9.2); doc.setFont(undefined,'normal');
     const wrapped = [];
-    lines.forEach(l=>{
-      const w = doc.splitTextToSize(l || "—", pageW - margin*2 - 8);
-      wrapped.push(...w);
+    lines.forEach(l=>{ wrapped.push(...doc.splitTextToSize(l || "\u2014", w - 11)); });
+    const titleH = title ? 6.5 : 0;
+    const h = titleH + wrapped.length*4.6 + 7;
+    doc.setFillColor(...SOFT); doc.setDrawColor(...LINE); doc.setLineWidth(0.3);
+    doc.roundedRect(x, y, w, h, 2.4, 2.4, 'FD');
+    let ty = y + 7;
+    if(title){
+      doc.setFontSize(7.6); doc.setFont(undefined,'bold'); doc.setTextColor(...ACCENT);
+      doc.text(title.toUpperCase(), x+5.5, ty, {charSpace:0.6});
+      ty += 6.5;
+    }
+    doc.setFontSize(9.2); doc.setFont(undefined,'normal'); doc.setTextColor(...TEXT);
+    doc.text(wrapped, x+5.5, ty);
+    return h;
+  }
+  function infoBox(lines, title){
+    doc.setFontSize(9.2);
+    const wrapped = [];
+    lines.forEach(l=>{ wrapped.push(...doc.splitTextToSize(l || "\u2014", contentW - 11)); });
+    checkPageBreak(wrapped.length*4.6 + 15);
+    const h = panel(margin, contentW, title, lines);
+    y += h + 4.5;
+  }
+  // Deux panneaux cote a cote, hauteur alignee
+  function twoPanels(t1, l1, t2, l2){
+    const w = (contentW - 6) / 2;
+    doc.setFontSize(9.2);
+    const c1 = []; l1.forEach(l=>c1.push(...doc.splitTextToSize(l || "\u2014", w-11)));
+    const c2 = []; l2.forEach(l=>c2.push(...doc.splitTextToSize(l || "\u2014", w-11)));
+    const rows = Math.max(c1.length, c2.length);
+    const h = 6.5 + rows*4.6 + 7;
+    checkPageBreak(h + 6);
+    const startY = y;
+    doc.setFillColor(...SOFT); doc.setDrawColor(...LINE); doc.setLineWidth(0.3);
+    doc.roundedRect(margin, startY, w, h, 2.4, 2.4, 'FD');
+    doc.roundedRect(margin+w+6, startY, w, h, 2.4, 2.4, 'FD');
+    [[margin, t1, c1],[margin+w+6, t2, c2]].forEach(([x, title, content])=>{
+      doc.setFontSize(7.6); doc.setFont(undefined,'bold'); doc.setTextColor(...ACCENT);
+      doc.text(title.toUpperCase(), x+5.5, startY+6.5, {charSpace:0.6});
+      doc.setFontSize(9.2); doc.setFont(undefined,'normal'); doc.setTextColor(...TEXT);
+      doc.text(content, x+5.5, startY+13);
     });
-    const boxH = wrapped.length*4.4 + 5;
-    checkPageBreak(boxH+2);
-    doc.setDrawColor(...COLOR_LINE);
-    doc.setFillColor(248,249,251);
-    doc.roundedRect(margin, y, pageW-margin*2, boxH, 2, 2, 'FD');
-    doc.text(wrapped, margin+4, y+5);
-    y += boxH + 3.5;
+    y = startY + h + 4.5;
   }
 
-  // ---- HEADER BANNER ----
-  doc.setFillColor(...COLOR_ACCENT);
-  doc.rect(0, 0, pageW, 30, 'F');
+  // ============ EN-TÊTE ============
+  const HEADER_H = 40;
+  doc.setFillColor(...NAVY);
+  doc.rect(0, 0, pageW, HEADER_H, 'F');
+  doc.setFillColor(...ACCENT);
+  doc.rect(0, HEADER_H, pageW, 1.4, 'F');
+
+  // Titre principal
   doc.setTextColor(255,255,255);
-  doc.setFontSize(17); doc.setFont(undefined,'bold');
-  doc.text("ÉTAT DES LIEUX", margin, 14);
-  doc.setFontSize(11); doc.setFont(undefined,'normal');
-  doc.text(state.type === 'entree' ? "D'ENTRÉE" : "DE SORTIE", margin, 22);
-  doc.setFontSize(9.5);
-  doc.text("Date : " + (state.dateEdl || "—"), pageW-margin, 14, {align:'right'});
-  if(state.type === 'sortie'){
-    doc.text("Réf. entrée : " + (state.dateEntreeRef || "—"), pageW-margin, 21, {align:'right'});
+  doc.setFontSize(20); doc.setFont(undefined,'bold');
+  doc.text("ÉTAT DES LIEUX", margin, 16, {charSpace:0.5});
+
+  // Badge ENTRÉE / SORTIE — placé SOUS le titre (aucun risque de chevauchement)
+  const badge = state.type === 'entree' ? "ENTRÉE" : "SORTIE";
+  doc.setFontSize(8.5); doc.setFont(undefined,'bold');
+  const bw = doc.getTextWidth(badge) + 10;
+  doc.setFillColor(...ACCENT);
+  doc.roundedRect(margin, 20, bw, 7, 3.5, 3.5, 'F');
+  doc.setTextColor(255,255,255);
+  doc.text(badge, margin + bw/2, 24.7, {align:'center', charSpace:0.5});
+
+  // Adresse (uniquement les champs renseignés)
+  const addrLine = [state.adresse, state.commune].filter(Boolean).join(" — ");
+  const metaParts = [];
+  if(state.etage)    metaParts.push(`Étage ${state.etage}`);
+  if(state.batiment) metaParts.push(`Bât. ${state.batiment}`);
+  if(state.porte)    metaParts.push(`Porte ${state.porte}`);
+  const metaLine = metaParts.join("  ·  ");
+
+  doc.setFont(undefined,'normal');
+  if(addrLine){
+    doc.setFontSize(9.5); doc.setTextColor(220,226,240);
+    doc.text(addrLine, margin, 33.5);
   }
-  y = 38;
+  if(metaLine){
+    doc.setFontSize(8.5); doc.setTextColor(160,172,196);
+    doc.text(metaLine, margin, addrLine ? 38 : 33.5);
+  }
 
-  sectionTitle("Adresse du local");
-  infoBox([`${state.adresse || "—"}, ${state.commune || "—"}`, `Étage ${state.etage||"-"}   ·   Bâtiment ${state.batiment||"-"}   ·   Porte ${state.porte||"-"}`]);
+  // Bloc date, aligné à droite
+  doc.setFontSize(7.5); doc.setFont(undefined,'normal'); doc.setTextColor(150,162,190);
+  doc.text("DATE", pageW-margin, 12, {align:'right', charSpace:0.5});
+  doc.setFontSize(11.5); doc.setFont(undefined,'bold'); doc.setTextColor(255,255,255);
+  doc.text(fmtDate(state.dateEdl), pageW-margin, 19, {align:'right'});
+  if(state.type === 'sortie' && state.dateEntreeRef){
+    doc.setFontSize(8); doc.setFont(undefined,'normal'); doc.setTextColor(160,172,196);
+    doc.text("Entrée : " + fmtDate(state.dateEntreeRef), pageW-margin, 25, {align:'right'});
+  }
 
-  sectionTitle("Bailleur(s)");
-  infoBox([state.bailleur]);
+  y = HEADER_H + 8;
 
-  sectionTitle("Locataire(s)");
-  infoBox([state.locataire]);
+  // ============ PARTIES ============
+  sectionTitle("Parties");
+  twoPanels("Bailleur(s)", [state.bailleur], "Locataire(s)", [state.locataire]);
 
   if(state.amenagements){
     sectionTitle("Aménagements particuliers");
     infoBox([state.amenagements]);
   }
 
-  // ---- ROOMS TABLES ----
-  sectionTitle("État des pièces et équipements");
-  ROOMS.forEach(room=>{
-    const body = ITEMS
+  // ============ ÉTAT DES PIÈCES ============
+  const roomsWithData = ROOMS.map(room=>{
+    const rows = ITEMS
       .map(item=>{
-        const data = state.rooms[room][item];
-        return [item, data.etat, etatLabel(data.etat), data.note || ""];
+        const d = state.rooms[room][item];
+        return {item, etat:d.etat, label:etatLabel(d.etat), note:d.note || ""};
       })
-      .filter(row=>row[1] || row[3]); // garder seulement les lignes renseignées (état choisi ou note)
+      .filter(r=>r.etat || r.note);
+    return {room, rows};
+  }).filter(r=>r.rows.length);
 
-    if(body.length === 0) return; // pièce ignorée si totalement vide
+  if(roomsWithData.length){
+    sectionTitle("État des pièces et équipements");
 
-    checkPageBreak(14);
-    doc.setFillColor(235,239,250);
-    doc.rect(margin, y, pageW-margin*2, 7, 'F');
-    doc.setFontSize(10); doc.setFont(undefined,'bold'); doc.setTextColor(...COLOR_ACCENT);
-    doc.text(room, margin+3, y+5);
-    y += 7;
-
-    doc.autoTable({
-      startY: y,
-      margin: {left: margin, right: margin},
-      head: [["Élément", "État", "Note"]],
-      body: body.map(r=>[r[0], r[2], r[3]]),
-      theme: 'grid',
-      styles: {fontSize:8.3, textColor: COLOR_TEXT, lineColor: COLOR_LINE, lineWidth:0.2, cellPadding:1.5},
-      headStyles: {fillColor: [60,66,80], textColor:255, fontStyle:'bold', fontSize:8},
-      columnStyles: {0:{cellWidth:36, fontStyle:'bold'}, 1:{cellWidth:26}, 2:{cellWidth:'auto'}},
-      didParseCell: function(data){
-        if(data.section === 'body' && data.column.index === 1){
-          const stateKey = body[data.row.index][1];
-          if(stateKey && ETAT_COLORS[stateKey]){
-            data.cell.styles.textColor = [255,255,255];
-            data.cell.styles.fillColor = ETAT_COLORS[stateKey];
-            data.cell.styles.fontStyle = 'bold';
-            data.cell.styles.halign = 'center';
-          }
-        }
-      },
-      didDrawPage: function(d){ y = d.cursor.y; }
+    // légende des couleurs
+    checkPageBreak(11);
+    let lx = margin;
+    doc.setFontSize(7.5);  doc.setFont(undefined,'normal');
+    ETATS.forEach(et=>{
+      const c = ETAT_COLORS[et.key];
+      doc.setFillColor(...c);
+      doc.circle(lx+1.7, y+1.6, 1.7, 'F');
+      doc.setTextColor(...MUTED);
+      doc.text(et.label, lx+5, y+2.9);
+      lx += doc.getTextWidth(et.label) + 13;
     });
-    y = doc.lastAutoTable.finalY + 3;
-  });
+    y += 7.5;
 
-  // ---- PHOTOS ----
-  let anyPhotos = false;
-  ROOMS.forEach(room=>{ if(state.rooms[room]["Autres"].photos.length) anyPhotos = true; });
-  if(anyPhotos){
-    sectionTitle("Photos");
-    ROOMS.forEach(room=>{
-      const photos = state.rooms[room]["Autres"].photos;
-      if(!photos.length) return;
-      checkPageBreak(10);
-      doc.setFontSize(9.5); doc.setFont(undefined,'bold'); doc.setTextColor(...COLOR_TEXT);
-      doc.text(room, margin, y); y+=5;
-      let x = margin;
-      const imgSize = 40;
-      photos.forEach((src)=>{
-        checkPageBreak(imgSize+2);
-        if(x + imgSize > pageW - margin){ x = margin; y += imgSize + 3; checkPageBreak(imgSize+2); }
-        try{
-          doc.setDrawColor(...COLOR_LINE);
-          doc.rect(x, y, imgSize, imgSize);
-          doc.addImage(src, imgFormat(src), x+0.5, y+0.5, imgSize-1, imgSize-1);
-        }catch(e){}
-        x += imgSize + 4;
+    roomsWithData.forEach(({room, rows})=>{
+      checkPageBreak(24);
+      // bandeau de pièce
+      doc.setFillColor(...NAVY);
+      doc.roundedRect(margin, y, contentW, 8.4, 1.8, 1.8, 'F');
+      doc.setFontSize(9.2); doc.setFont(undefined,'bold'); doc.setTextColor(255,255,255);
+      doc.text(room.toUpperCase(), margin+4.5, y+5.8, {charSpace:0.5});
+      doc.setFontSize(7.5); doc.setFont(undefined,'normal'); doc.setTextColor(170,182,205);
+      doc.text(`${rows.length} élément${rows.length>1?'s':''}`, pageW-margin-4.5, y+5.7, {align:'right'});
+      y += 8.4;
+
+      doc.autoTable({
+        startY: y,
+        margin: {left: margin, right: margin},
+        head: [["Élément", "État", "Observation"]],
+        body: rows.map(r=>[r.item, r.label, r.note]),
+        theme: 'plain',
+        styles: {fontSize:8.8, textColor: TEXT, cellPadding:{top:2.4, bottom:2.4, left:4.5, right:4}, valign:'middle'},
+        headStyles: {fillColor:[237,240,247], textColor: ACCENT, fontStyle:'bold', fontSize:7.4, cellPadding:{top:2,bottom:2,left:4.5,right:4}},
+        alternateRowStyles: {fillColor:[250,251,253]},
+        columnStyles: {0:{cellWidth:42, fontStyle:'bold'}, 1:{cellWidth:34, halign:'left'}, 2:{cellWidth:'auto', textColor: MUTED}},
+        didParseCell: function(d){
+          if(d.section === 'body' && d.column.index === 1){ d.cell.text = ['']; }
+        },
+        didDrawCell: function(d){
+          if(d.section === 'body' && d.column.index === 1){
+            const r = rows[d.row.index];
+            if(!r || !r.etat) return;
+            const c = ETAT_COLORS[r.etat] || MUTED;
+            doc.setFontSize(7.7); doc.setFont(undefined,'bold');
+            const label = r.label;
+            const tw = doc.getTextWidth(label);
+            const pillW = tw + 7, pillH = 5.2;
+            const px = d.cell.x + 4.5;
+            const py = d.cell.y + (d.cell.height - pillH)/2;
+            doc.setFillColor(c[0], c[1], c[2]);
+            doc.roundedRect(px, py, pillW, pillH, 2.6, 2.6, 'F');
+            doc.setTextColor(255,255,255);
+            doc.text(label, px + pillW/2, py + 3.5, {align:'center'});
+          }
+        },
+        didDrawPage: function(d){ y = d.cursor.y; }
       });
-      y += imgSize + 7;
+      y = doc.lastAutoTable.finalY + 5;
     });
   }
 
-  // ---- EQUIPMENT ----
-  sectionTitle("Éléments d'équipement");
-  infoBox([
-    `Sonnette / Interphone : ${state.eqSonnette || "—"}`,
-    `Balcon, loggia, terrasse : ${state.eqBalcon || "—"}`,
-    `Antenne / réception TV : ${state.eqAntenne || "—"}`,
-    `Clés et moyens d'accès : ${state.eqCles || "—"}`
-  ]);
+  // ============ PHOTOS ============
+  const photoRooms = ROOMS
+    .map(room=>({room, photos: state.rooms[room]["Autres"].photos}))
+    .filter(r=>r.photos.length);
+
+  if(photoRooms.length){
+    checkPageBreak(16);
+    sectionTitle("Photos annexées");
+    photoRooms.forEach(({room, photos})=>{
+      checkPageBreak(14);
+      doc.setFontSize(8.8); doc.setFont(undefined,'bold'); doc.setTextColor(...NAVY);
+      doc.text(room, margin, y+3);
+      y += 7;
+      const perRow = 4;
+      const gap = 4;
+      const size = (contentW - gap*(perRow-1)) / perRow;
+      let x = margin, count = 0;
+      photos.forEach((src, idx)=>{
+        if(count === perRow){ x = margin; y += size + 6; count = 0; }
+        checkPageBreak(size + 8);
+        try{
+          doc.setFillColor(255,255,255); doc.setDrawColor(...LINE); doc.setLineWidth(0.3);
+          doc.roundedRect(x, y, size, size, 1.4, 1.4, 'FD');
+          doc.addImage(src, imgFormat(src), x+1, y+1, size-2, size-2);
+        }catch(e){}
+        doc.setFontSize(7.2); doc.setFont(undefined,'normal'); doc.setTextColor(...MUTED);
+        doc.text(`${idx+1}`, x + size/2, y + size + 3.6, {align:'center'});
+        x += size + gap; count++;
+      });
+      y += size + 9;
+    });
+  }
+
+  // ============ ÉQUIPEMENTS ============
+  const eq = [
+    ["Sonnette / Interphone", state.eqSonnette],
+    ["Balcon, loggia, terrasse", state.eqBalcon],
+    ["Antenne / réception TV", state.eqAntenne],
+    ["Clés et moyens d'accès", state.eqCles]
+  ].filter(e=>e[1]);
+  if(eq.length){
+    checkPageBreak(16);
+    sectionTitle("Éléments d'équipement");
+    doc.autoTable({
+      startY: y,
+      margin: {left: margin, right: margin},
+      body: eq,
+      theme: 'plain',
+      styles: {fontSize:8.8, textColor: TEXT, cellPadding:{top:2.4,bottom:2.4,left:4.5,right:4}},
+      alternateRowStyles: {fillColor:[250,251,253]},
+      columnStyles: {0:{cellWidth:58, fontStyle:'bold', textColor: MUTED}, 1:{cellWidth:'auto'}},
+      didDrawPage: function(d){ y = d.cursor.y; }
+    });
+    y = doc.lastAutoTable.finalY + 4;
+  }
 
   if(state.observations){
+    checkPageBreak(16);
     sectionTitle("Observations");
     infoBox([state.observations]);
   }
 
-  sectionTitle("Fait à / le");
-  infoBox([`Fait à ${state.faitA || "—"}, le ${state.faitLe || "—"}`]);
+  // ============ CERTIFICATION & SIGNATURES ============
+  // Chaque partie a son propre bloc : clause + case cochée, avec sa signature juste en dessous.
+  const certText = "Je certifie sur l'honneur l'exactitude des informations et constatations mentionnées dans le présent état des lieux, établi contradictoirement entre les parties, et reconnais en avoir pris connaissance dans son intégralité avant signature.";
 
-  // ---- CERTIFICATION ----
-  function certBlock(label, checked){
-    const certText = "Je certifie sur l'honneur l'exactitude des informations et constatations mentionnées dans le présent état des lieux, établi contradictoirement entre les parties, et reconnais en avoir pris connaissance dans son intégralité avant signature.";
-    doc.setFontSize(8.3); doc.setFont(undefined,'normal');
-    const certLines = doc.splitTextToSize(certText, pageW-margin*2-16);
-    const labelRowH = 7;
-    const boxH = labelRowH + certLines.length*3.8 + 4;
-    checkPageBreak(boxH+3);
-    doc.setDrawColor(...COLOR_LINE); doc.setFillColor(248,249,251);
-    doc.roundedRect(margin, y, pageW-margin*2, boxH, 2, 2, 'FD');
+  const sigL = state.sigLocataire ? await trimSignature(state.sigLocataire) : null;
+  const sigB = state.sigBailleur  ? await trimSignature(state.sigBailleur)  : null;
 
-    // checkbox carré
-    const boxX = margin+4, boxY = y+3.2, boxS = 5;
-    doc.setDrawColor(...COLOR_ACCENT);
-    doc.setLineWidth(0.5);
-    doc.rect(boxX, boxY, boxS, boxS);
-    if(checked){
-      doc.setDrawColor(...COLOR_ACCENT);
-      doc.setLineWidth(0.9);
-      doc.line(boxX+0.9, boxY+2.7, boxX+2.1, boxY+4.1);
-      doc.line(boxX+2.1, boxY+4.1, boxX+4.3, boxY+1.1);
-    }
-    doc.setLineWidth(0.2);
+  const cardW = (contentW - 8) / 2;
+  const clauseW = cardW - 16;
+  doc.setFontSize(7.2); doc.setFont(undefined,'normal');
+  const clauseLines = doc.splitTextToSize(certText, clauseW);
+  const headerH  = 7;
+  const clauseH  = clauseLines.length * 3.2 + 5;
+  const signH    = 30;
+  const cardH    = headerH + clauseH + signH + 4;
 
-    doc.setFontSize(8.5); doc.setFont(undefined,'bold'); doc.setTextColor(...COLOR_TEXT);
-    doc.text(label, boxX+boxS+4, boxY+4.2);
+  // On garde le titre de section + les deux cartes ensemble
+  checkPageBreak(cardH + 22);
+  sectionTitle("Certification et signatures");
 
-    doc.setFontSize(8.3); doc.setFont(undefined,'normal'); doc.setTextColor(...COLOR_TEXT);
-    doc.text(certLines, margin+5, y+labelRowH+4);
-
-    y += boxH + 5;
+  const lieuDate = [];
+  if(state.faitA)  lieuDate.push(`Fait à ${state.faitA}`);
+  if(state.faitLe) lieuDate.push(`le ${fmtDate(state.faitLe)}`);
+  if(lieuDate.length){
+    doc.setFontSize(9); doc.setFont(undefined,'normal'); doc.setTextColor(...TEXT);
+    doc.text(lieuDate.join(", "), margin, y+2.5);
+    y += 8;
   }
 
-  checkPageBreak(20);
-  sectionTitle("Certification");
-  certBlock("LOCATAIRE", state.certifyLocataire);
-  certBlock("BAILLEUR", state.certifyBailleur);
+  const cardTop = y;
+  [[margin,             "LE(S) LOCATAIRE(S)", state.certifyLocataire, sigL],
+   [margin + cardW + 8, "LE(S) BAILLEUR(S)",  state.certifyBailleur,  sigB]
+  ].forEach(([x, label, checked, img])=>{
 
-  // ---- SIGNATURES ----
-  checkPageBreak(50);
-  sectionTitle("Signatures");
-  const sigW = 82, sigH = 36;
-  const xRight = pageW - margin - sigW;
-  doc.setFontSize(9.5); doc.setFont(undefined,'bold'); doc.setTextColor(...COLOR_TEXT);
-  doc.text("LE(S) LOCATAIRE(S)", margin, y);
-  doc.text("LE(S) BAILLEUR(S)", xRight, y);
-  y += 4;
-  doc.setDrawColor(...COLOR_LINE);
-  doc.roundedRect(margin, y, sigW, sigH, 2, 2);
-  doc.roundedRect(xRight, y, sigW, sigH, 2, 2);
-  if(state.sigLocataire){ doc.addImage(state.sigLocataire, 'PNG', margin+2, y+2, sigW-4, sigH-4); }
-  if(state.sigBailleur){ doc.addImage(state.sigBailleur, 'PNG', xRight+2, y+2, sigW-4, sigH-4); }
-  y += sigH + 6;
+    // cadre de la carte
+    doc.setFillColor(255,255,255); doc.setDrawColor(...LINE); doc.setLineWidth(0.3);
+    doc.roundedRect(x, cardTop, cardW, cardH, 2.4, 2.4, 'FD');
 
-  addFooter();
+    // bandeau titre
+    doc.setFillColor(...NAVY);
+    doc.roundedRect(x, cardTop, cardW, headerH, 2.4, 2.4, 'F');
+    doc.rect(x, cardTop + headerH - 2.5, cardW, 2.5, 'F');
+    doc.setFontSize(7.8); doc.setFont(undefined,'bold'); doc.setTextColor(255,255,255);
+    doc.text(label, x + 4.5, cardTop + 4.8, {charSpace:0.5});
+
+    // zone clause, fond légèrement teinté
+    const clauseTop = cardTop + headerH;
+    doc.setFillColor(...SOFT);
+    doc.rect(x + 0.4, clauseTop, cardW - 0.8, clauseH, 'F');
+    doc.setDrawColor(...LINE); doc.setLineWidth(0.25);
+    doc.line(x + 0.4, clauseTop + clauseH, x + cardW - 0.4, clauseTop + clauseH);
+
+    // case à cocher
+    const bs = 4.4;
+    const bx2 = x + 4.5, by2 = clauseTop + 2.6;
+    doc.setDrawColor(...(checked ? ACCENT : LINE));
+    doc.setLineWidth(0.45);
+    doc.roundedRect(bx2, by2, bs, bs, 0.9, 0.9);
+    if(checked){
+      doc.setFillColor(...ACCENT);
+      doc.roundedRect(bx2, by2, bs, bs, 0.9, 0.9, 'F');
+      doc.setDrawColor(255,255,255);
+      doc.setLineWidth(0.8);
+      doc.line(bx2+1.0, by2+2.35, bx2+1.85, by2+3.35);
+      doc.line(bx2+1.85, by2+3.35, bx2+3.5, by2+1.1);
+    }
+    doc.setLineWidth(0.3);
+
+    // texte de la clause, aligné à droite de la case
+    doc.setFontSize(7.2); doc.setFont(undefined,'normal'); doc.setTextColor(...TEXT);
+    doc.text(clauseLines, bx2 + bs + 3, clauseTop + 5.2);
+
+    // zone de signature
+    const signTop = clauseTop + clauseH;
+    if(img){
+      try{
+        const box = {w: cardW - 12, h: signH - 8};
+        const props = doc.getImageProperties(img);
+        let iw = box.w, ih = props.height * (box.w / props.width);
+        if(ih > box.h){ ih = box.h; iw = props.width * (box.h / props.height); }
+        doc.addImage(img, 'JPEG', x + (cardW-iw)/2, signTop + 4 + (box.h-ih)/2, iw, ih);
+      }catch(e){}
+    } else {
+      doc.setFontSize(7); doc.setTextColor(...LINE);
+      doc.text("Signature", x + cardW/2, signTop + signH/2, {align:'center'});
+    }
+  });
+
+  y = cardTop + cardH + 6;
+
+  // ============ PIED DE PAGE ============
+  const pages = doc.internal.getNumberOfPages();
+  for(let i=1;i<=pages;i++){
+    doc.setPage(i);
+    doc.setDrawColor(...LINE); doc.setLineWidth(0.3);
+    doc.line(margin, pageH-13, pageW-margin, pageH-13);
+    doc.setFontSize(7.6); doc.setFont(undefined,'normal'); doc.setTextColor(...MUTED);
+    const foot = [state.adresse, state.commune].filter(Boolean).join(', ');
+    doc.text(`État des lieux ${state.type === 'entree' ? "d'entrée" : "de sortie"}${foot ? ' — ' + foot : ''}`, margin, pageH-8.5);
+    doc.text(`${i} / ${pages}`, pageW-margin, pageH-8.5, {align:'right'});
+  }
 
   const filename = `etat_des_lieux_${state.type}_${(state.dateEdl||'date').replace(/-/g,'')}.pdf`;
   const blob = doc.output('blob');
   const url = URL.createObjectURL(blob);
+  const sizeKo = Math.round(blob.size/1024);
+  console.log('Taille du PDF :', sizeKo, 'Ko');
   showPdfLink(url, filename);
-  flashStatus('PDF prêt — touchez le lien ci-dessous');
+  flashStatus(`PDF prêt (${sizeKo < 1024 ? sizeKo + ' Ko' : (sizeKo/1024).toFixed(1) + ' Mo'}) — touchez le lien`);
   saveDraft();
   }catch(err){
     console.error('Erreur génération PDF:', err);
